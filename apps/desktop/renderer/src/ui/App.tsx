@@ -1054,7 +1054,7 @@ export function App(): React.JSX.Element {
         </div>
         <div className="header-actions">
           <span className={`service-indicator${serviceOnline ? ' service-indicator--online' : ''}`}>
-            <i /> {serviceOnline ? 'Local service ready' : 'Service offline'}
+            <i /> {serviceOnline ? 'PDF service ready' : 'Service offline'}
           </span>
           <button className="button button--primary button--header" disabled={!file || Boolean(busy)} onClick={() => latestExport ? void saveLatestExport() : void exportPdf(false)}>
             <Icon name="download" size={15} />
@@ -1062,6 +1062,13 @@ export function App(): React.JSX.Element {
           </button>
         </div>
       </header>
+
+      {!window.desktop && (
+        <div className="web-privacy-notice" role="note">
+          PDFs are processed temporarily on the server. Original files are deleted when
+          processing finishes; job outputs expire after 30 minutes.
+        </div>
+      )}
 
       <nav className="main-toolbar" aria-label="PDF editor toolbar">
         <div className="toolbar-group toolbar-group--history">
@@ -1239,16 +1246,16 @@ export function App(): React.JSX.Element {
                 </button>
                 <button className="button button--outline welcome-open" onClick={() => unlockInputRef.current?.click()}>Unlock a protected PDF…</button>
                 <button className="button button--quiet welcome-open" onClick={() => imageInputRef.current?.click()}>Convert images to PDF…</button>
-                <span className="welcome-footnote"><Icon name="shield" size={13} /> Your files stay on this device</span>
+                <span className="welcome-footnote"><Icon name="shield" size={13} /> {window.desktop ? 'Your files stay on this device' : 'Files are processed temporarily'}</span>
               </div>
               <div className="welcome-decoration welcome-decoration--left"><Icon name="file" size={18} /><span>PAGE 01</span></div>
               <div className="welcome-decoration welcome-decoration--right"><Icon name="scan" size={18} /><span>SCAN READY</span></div>
             </div>
           )}
           <footer className="status-bar">
-            <div><span className={`status-dot${serviceOnline ? ' status-dot--online' : ''}`} /> {serviceOnline ? 'Local processing' : 'Connect the document service'}</div>
+            <div><span className={`status-dot${serviceOnline ? ' status-dot--online' : ''}`} /> {serviceOnline ? (window.desktop ? 'Local processing' : 'Temporary cloud processing') : 'Connect the document service'}</div>
             <div>{page ? `${Math.round(dimensions?.pointsWidth ?? 0)} × ${Math.round(dimensions?.pointsHeight ?? 0)} pt` : 'PDFs up to 100 MB'}</div>
-            <div>{page ? `Page ${selectedPage + 1} of ${pages.length}` : 'Private by design'} <span className="status-lock"><Icon name="shield" size={12} /></span></div>
+            <div>{page ? `Page ${selectedPage + 1} of ${pages.length}` : (window.desktop ? 'Private by design' : 'Temporary processing')} <span className="status-lock"><Icon name="shield" size={12} /></span></div>
           </footer>
         </section>
 
@@ -1434,7 +1441,7 @@ export function App(): React.JSX.Element {
                   <button className="button button--quiet button--full" disabled={Boolean(busy)} onClick={() => setMode('text')}>Edit page text</button>
                 </>
               )}
-              <div className="privacy-card"><Icon name="shield" size={15} /><span><strong>Private by design</strong><small>Documents are processed locally.</small></span></div>
+              <div className="privacy-card"><Icon name="shield" size={15} /><span><strong>{window.desktop ? 'Private by design' : 'Temporary processing'}</strong><small>{window.desktop ? 'Documents are processed locally.' : 'PDFs are sent to the service and deleted after processing.'}</small></span></div>
               {file && (
                 <div className="document-tools">
                   <div className="section-title"><span>ORGANIZE & EDIT</span></div>

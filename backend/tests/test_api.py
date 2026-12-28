@@ -5,7 +5,7 @@ import pymupdf as fitz
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from pdf_editor_backend.api import MAX_REQUEST_BYTES
+from pdf_editor_backend.api import MAX_REQUEST_BYTES, create_app
 from pdf_editor_backend.main import app
 
 
@@ -81,6 +81,34 @@ def test_bengali_font_is_served_to_desktop_renderer():
     assert response.headers["content-type"].startswith("font/ttf")
     assert response.headers["access-control-allow-origin"] == "app://renderer"
     assert response.content.startswith(b"\x00\x01\x00\x00")
+
+
+def test_configured_web_origin_is_allowed_for_browser_api_calls(monkeypatch):
+    monkeypatch.setenv("PDF_EDITOR_CORS_ORIGINS", "https://folio.example")
+    client = TestClient(create_app())
+    response = client.options(
+        "/v1/health",
+        headers={
+            "Origin": "https://folio.example",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://folio.example"
+
+
+def test_local_browser_development_origin_is_allowed(monkeypatch):
+    monkeypatch.delenv("PDF_EDITOR_CORS_ORIGINS", raising=False)
+    client = TestClient(create_app())
+    response = client.options(
+        "/v1/health",
+        headers={
+            "Origin": "http://127.0.0.1:5174",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://127.0.0.1:5174"
 
 
 def test_api_validation_and_immutable_output():

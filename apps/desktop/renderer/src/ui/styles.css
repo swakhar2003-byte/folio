@@ -1,9 +1,3 @@
-@font-face {
-  font-family: "Editor Noto Bengali";
-  src: url("http://127.0.0.1:8000/v1/fonts/bengali") format("truetype");
-  font-display: swap;
-}
-
 :root {
   font-family: "Segoe UI", Arial, sans-serif;
   color: #24292c;
@@ -78,6 +72,16 @@ button:disabled {
   padding: 0 22px;
   border-bottom: 1px solid var(--line);
   background: #fff;
+}
+
+.web-privacy-notice {
+  flex: 0 0 auto;
+  padding: 7px 22px;
+  border-bottom: 1px solid #ece3c8;
+  background: #fff9e9;
+  color: #675a37;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .brand-lockup,

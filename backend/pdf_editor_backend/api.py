@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -11,6 +12,7 @@ import time
 import zipfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pymupdf as fitz
 from fastapi import (
@@ -52,6 +54,36 @@ MAX_BACKGROUND_SCAN_PAGES = 100
 MAX_BACKGROUND_JOB_SECONDS = 15 * 60
 MAX_REQUEST_BYTES = MAX_TOTAL_UPLOAD_BYTES + 2 * 1024 * 1024
 JOB_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+DEFAULT_CORS_ORIGINS = (
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "http://127.0.0.1:5174",
+    "app://renderer",
+)
+
+
+def _cors_origins() -> list[str]:
+    configured = os.environ.get("PDF_EDITOR_CORS_ORIGINS", "")
+    origins = [
+        origin.strip().rstrip("/")
+        for origin in configured.split(",")
+        if origin.strip()
+    ]
+    for origin in origins:
+        parsed = urlsplit(origin)
+        if (
+            origin == "*"
+            or parsed.scheme not in {"http", "https", "app"}
+            or not parsed.netloc
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError(
+                "PDF_EDITOR_CORS_ORIGINS must contain comma-separated origins, "
+                "without paths or wildcards."
+            )
+    return [*DEFAULT_CORS_ORIGINS, *origins]
 
 
 def _workspace() -> Iterator[Path]:
@@ -1201,11 +1233,7 @@ def create_app() -> FastAPI:
     )
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://127.0.0.1:5173",
-            "http://localhost:5173",
-            "app://renderer",
-        ],
+        allow_origins=_cors_origins(),
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type"],
         expose_headers=["Content-Disposition", "Content-Length"],

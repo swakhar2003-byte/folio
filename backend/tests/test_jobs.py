@@ -24,6 +24,8 @@ def test_job_manager_reports_progress_and_confines_download_paths():
         job_id, directory = manager.create("test")
 
         def worker(job_directory, progress):
+            source = job_directory / "source.pdf"
+            source.write_bytes(b"source")
             output = job_directory / "result.pdf"
             output.write_bytes(b"pdf")
             progress(55)
@@ -39,6 +41,26 @@ def test_job_manager_reports_progress_and_confines_download_paths():
         assert state["progress"] == 100
         assert manager.download(job_id).path.parent == directory
         assert manager.download(job_id).path.read_bytes() == b"pdf"
+        assert not (directory / "source.pdf").exists()
+    finally:
+        manager.close()
+
+
+def test_completed_job_files_are_removed_after_expiration():
+    manager = JobManager(workers=1, ttl_seconds=1)
+    try:
+        job_id, directory = manager.create("test")
+
+        def worker(job_directory, _progress):
+            output = job_directory / "result.pdf"
+            output.write_bytes(b"pdf")
+            return JobOutput(output, "result.pdf", "application/pdf")
+
+        manager.submit(job_id, worker)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and directory.exists():
+            time.sleep(0.05)
+        assert not directory.exists()
     finally:
         manager.close()
 

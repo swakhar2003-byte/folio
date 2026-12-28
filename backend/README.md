@@ -31,6 +31,14 @@ Copy-Item 'C:\Program Files\Tesseract-OCR\tessdata\eng.traineddata' $data
 Invoke-WebRequest 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/ben.traineddata' -OutFile (Join-Path $data 'ben.traineddata')
 ```
 
+For container hosting, build `backend/Dockerfile` with the `backend` directory as its
+build context. The image installs Tesseract with both language models. Set
+`PDF_EDITOR_CORS_ORIGINS` to a comma-separated list of exact frontend origins (for
+example, `https://your-site.netlify.app`); local Electron/renderer origins remain
+allowed. Uploaded inputs and generated job files are temporary: job inputs are removed
+when processing finishes, and outputs are removed when the job expires or the service
+shuts down.
+
 The bundled variable Noto Sans Bengali font is distributed with the upstream SIL Open
 Font License in `pdf_editor_backend/assets/fonts`.
 

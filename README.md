@@ -55,8 +55,36 @@ backend\.venv\Scripts\python.exe -m uvicorn pdf_editor_api.main:app --app-dir ap
 backend/.venv/bin/python -m uvicorn pdf_editor_api.main:app --app-dir apps/api --host 127.0.0.1 --port 8000
 ```
 
-Start the desktop shell in another terminal with `npm run dev`. The backend is local-only;
-it accepts PDFs up to 100 MiB per file and limits a request to 252 MiB.
+Start the desktop shell in another terminal with `npm run dev`. The desktop backend
+binds to loopback; it accepts PDFs up to 100 MiB per file and limits a request to
+252 MiB.
+
+## Web deployment
+
+The browser build reuses the editor UI and needs a separately hosted FastAPI service.
+It processes documents in temporary directories; source uploads are removed when
+background jobs finish, and job outputs expire after 30 minutes. Do not use the local
+development API URL for a public deployment.
+
+For local browser development, run the backend as above, then in another terminal:
+
+```powershell
+npm run web:dev
+```
+
+Open `http://127.0.0.1:5174`. The web renderer is separate from the Electron build.
+
+To publish the frontend with Netlify, deploy this repository using `netlify.toml` and
+set the build environment variable `VITE_API_BASE_URL` to the public HTTPS URL of the
+backend. Deploy `backend/Dockerfile` as a container service, then set
+`PDF_EDITOR_CORS_ORIGINS` on that service to the exact public frontend origin, such as
+`https://your-site.netlify.app`. The backend image includes Tesseract English and
+Bengali language data. Confirm the hosting plan's memory, request-size, execution-time,
+and temporary-disk limits before accepting real user documents.
+The API is unauthenticated, so CORS is not an access-control boundary: enable
+host-level rate/concurrency limits before sharing it widely. Background jobs and
+temporary files are process-local, so keep the backend to one instance without
+horizontal autoscaling.
 
 ## Test
 

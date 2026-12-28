@@ -61,6 +61,14 @@ class JobManager:
         self._max_jobs = max_jobs
         self._ttl_seconds = ttl_seconds
         self._closed = False
+        self._stop_cleanup = threading.Event()
+        self._cleanup_interval = max(0.05, min(ttl_seconds / 4, 60))
+        self._cleanup_thread = threading.Thread(
+            target=self._cleanup_loop,
+            name="pdf-editor-job-cleanup",
+            daemon=True,
+        )
+        self._cleanup_thread.start()
 
     def create(self, kind: str) -> tuple[str, Path]:
         with self._lock:
@@ -171,6 +179,7 @@ class JobManager:
                     "Background worker produced an invalid output.",
                     code="job_output_unavailable",
                 )
+            self._remove_files(job.directory, keep=output.path.resolve())
             with self._lock:
                 current = self._jobs.get(job_id)
                 if current is None:
@@ -180,6 +189,7 @@ class JobManager:
                 current.status = "completed"
                 current.updated_at = time.time()
         except DocumentError as exc:
+            self._remove_files(job.directory)
             with self._lock:
                 current = self._jobs.get(job_id)
                 if current is not None:
@@ -189,6 +199,7 @@ class JobManager:
             logger.warning("Background document job %s failed: %s", job_id, exc)
         except Exception:
             logger.exception("Background document job failed")
+            self._remove_files(job.directory)
             with self._lock:
                 current = self._jobs.get(job_id)
                 if current is not None:
@@ -211,11 +222,28 @@ class JobManager:
             job = self._jobs.pop(job_id)
             shutil.rmtree(job.directory, ignore_errors=True)
 
+    def _cleanup_loop(self) -> None:
+        while not self._stop_cleanup.wait(self._cleanup_interval):
+            with self._lock:
+                self._cleanup_expired()
+
+    @staticmethod
+    def _remove_files(directory: Path, keep: Path | None = None) -> None:
+        for path in directory.iterdir():
+            if keep is not None and path.resolve() == keep:
+                continue
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                path.unlink(missing_ok=True)
+
     def close(self) -> None:
         with self._lock:
             if self._closed:
                 return
             self._closed = True
+            self._stop_cleanup.set()
+        self._cleanup_thread.join()
         self._executor.shutdown(wait=True, cancel_futures=True)
         shutil.rmtree(self._root, ignore_errors=True)
 
