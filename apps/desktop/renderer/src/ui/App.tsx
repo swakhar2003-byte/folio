@@ -38,7 +38,12 @@ import type { ServiceCapabilities } from '../api'
 import { pdfjs } from '../pdfjs'
 import { pdfFontAlias } from '../pdfFont'
 import { PageThumbnail, PdfPage } from '../PdfPage'
-import { MAX_BASELINE_OFFSET, resolveBaselineOffset } from '../overlayGeometry'
+import {
+  fitFontSizeToWidth,
+  MAX_BASELINE_OFFSET,
+  replacementAvailableWidth,
+  resolveBaselineOffset
+} from '../overlayGeometry'
 import type {
   EditMode,
   OCRPageResult,
@@ -728,7 +733,23 @@ export function App(): React.JSX.Element {
     }
     const x = Math.max(0, Math.round(x0))
     const y = Math.max(0, Math.round(y0))
-    const fontSize = Math.max(1, Math.round(span.font_size ?? y1 - y0))
+    const originalFontSize = Math.max(1, Math.round(span.font_size ?? y1 - y0))
+    let fontSize = originalFontSize
+    if (text) {
+      const measureCanvas = window.document.createElement('canvas')
+      const measureContext = measureCanvas.getContext('2d')
+      if (!measureContext) {
+        setError('This browser cannot measure replacement text safely.')
+        return
+      }
+      const family = span.font
+        ? `"${pdfFontAlias(span.font)}", ${span.font_family ?? 'serif'}`
+        : span.font_family ?? 'serif'
+      measureContext.font = `${span.italic ? 'italic ' : ''}${span.font_weight === 700 ? '700' : '400'} ${originalFontSize * 72 / 300}px ${family}`
+      const availableWidth = replacementAvailableWidth(span.rect, page.spans)
+      const measuredWidth = measureContext.measureText(text).width * 300 / 72
+      fontSize = fitFontSizeToWidth(originalFontSize, availableWidth, measuredWidth)
+    }
     const baseline = resolveBaselineOffset(span.baseline, y, fontSize)
     const overlay: TextOverlay | null = text
       ? {
@@ -765,6 +786,10 @@ export function App(): React.JSX.Element {
     setCorrectedText(text)
     setNotice(
       `${text ? 'Text correction queued; export the PDF to apply it.' : 'Text removal queued; export the PDF to apply it.'}${
+        text && fontSize < originalFontSize
+          ? ' Replacement text was reduced slightly to fit before the following text.'
+          : ''
+      }${
         text && span.baseline != null && !baseline.matched
           ? ' Nearby baseline could not be matched; default alignment will be used.'
           : ''
