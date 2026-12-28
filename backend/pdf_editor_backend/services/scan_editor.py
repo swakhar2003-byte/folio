@@ -5,7 +5,7 @@ import os
 import re
 import shutil
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache, partial
 from io import BytesIO
 from pathlib import Path
@@ -41,6 +41,8 @@ class TextOverlay:
     italic: bool = False
     rotation: float = 0
     baseline_offset: float = 0
+    baseline_position: float | None = None
+    max_width: int | None = None
     nudge_x: float = 0
     nudge_y: float = 0
     align: str = "left"
@@ -544,34 +546,93 @@ def render_text_overlays(
     output = result.convert("RGBA")
     for overlay, lines in validated:
         font = _font(font_path, overlay.font_size, overlay)
-        text = "\n".join(lines)
-        spacing = max(0, round(overlay.font_size * (overlay.line_height - 1)))
         measure = ImageDraw.Draw(output)
-        bounds = measure.multiline_textbbox(
-            (0, 0),
-            text,
-            font=font,
-            spacing=spacing,
-            align=overlay.align,
-            language="bn",
-        )
-        patch = Image.new(
-            "RGBA", (max(1, bounds[2] - bounds[0]), max(1, bounds[3] - bounds[1]))
-        )
-        patch_draw = ImageDraw.Draw(patch)
-        patch_draw.multiline_text(
-            (-bounds[0], -bounds[1]),
-            text,
-            font=font,
-            fill=overlay.color,
-            language="bn",
-            spacing=spacing,
-            align=overlay.align,
-            stroke_width=max(0, round(overlay.font_size / 36))
+        stroke_width = (
+            max(0, round(overlay.font_size / 36))
             if overlay.font_weight == 700
-            else 0,
-            stroke_fill=overlay.color,
+            else 0
         )
+        if overlay.baseline_position is None:
+            text = "\n".join(lines)
+            spacing = max(0, round(overlay.font_size * (overlay.line_height - 1)))
+            bounds = measure.multiline_textbbox(
+                (0, 0),
+                text,
+                font=font,
+                spacing=spacing,
+                align=overlay.align,
+                language="bn",
+            )
+            patch = Image.new(
+                "RGBA",
+                (max(1, bounds[2] - bounds[0]), max(1, bounds[3] - bounds[1])),
+            )
+            ImageDraw.Draw(patch).multiline_text(
+                (-bounds[0], -bounds[1]),
+                text,
+                font=font,
+                fill=overlay.color,
+                language="bn",
+                spacing=spacing,
+                align=overlay.align,
+                stroke_width=stroke_width,
+                stroke_fill=overlay.color,
+            )
+            anchor_x = overlay.x + overlay.nudge_x
+            anchor_y = overlay.y + overlay.baseline_offset + overlay.nudge_y
+            left, top = bounds[:2]
+        else:
+            line_height = overlay.font_size * overlay.line_height
+            line_widths = [
+                measure.textlength(line, font=font, language="bn") for line in lines
+            ]
+            block_width = max(line_widths, default=0)
+            line_offsets = [
+                0
+                if overlay.align == "left"
+                else (block_width - line_width)
+                * (0.5 if overlay.align == "center" else 1)
+                for line_width in line_widths
+            ]
+            line_bounds = [
+                measure.textbbox(
+                    (line_offsets[index], index * line_height),
+                    line,
+                    font=font,
+                    anchor="ls",
+                    stroke_width=stroke_width,
+                    language="bn",
+                )
+                for index, line in enumerate(lines)
+            ]
+            left = min(bounds[0] for bounds in line_bounds)
+            top = min(bounds[1] for bounds in line_bounds)
+            right = max(bounds[2] for bounds in line_bounds)
+            bottom = max(bounds[3] for bounds in line_bounds)
+            patch = Image.new(
+                "RGBA", (max(1, right - left), max(1, bottom - top))
+            )
+            patch_draw = ImageDraw.Draw(patch)
+            for index, line in enumerate(lines):
+                patch_draw.text(
+                    (
+                        line_offsets[index] - left,
+                        index * line_height - top,
+                    ),
+                    line,
+                    font=font,
+                    fill=overlay.color,
+                    anchor="ls",
+                    stroke_width=stroke_width,
+                    stroke_fill=overlay.color,
+                    language="bn",
+                )
+            anchor_x = overlay.x + overlay.nudge_x
+            anchor_y = (
+                overlay.baseline_position
+                + overlay.baseline_offset
+                + overlay.nudge_y
+            )
         if overlay.italic:
             shear = math.tan(math.radians(12))
             slant_width = max(1, patch.width + math.ceil(patch.height * shear))
@@ -585,16 +646,20 @@ def render_text_overlays(
             patch = patch.rotate(
                 -overlay.rotation, resample=Image.Resampling.BICUBIC, expand=True
             )
-        width, height = bounds[2] - bounds[0], bounds[3] - bounds[1]
         angle = math.radians(overlay.rotation)
-        corners = [(0, 0), (width, 0), (0, height), (width, height)]
+        corners = [
+            (left, top),
+            (left + patch.width, top),
+            (left, top + patch.height),
+            (left + patch.width, top + patch.height),
+        ]
         min_x = min(x * math.cos(angle) - y * math.sin(angle) for x, y in corners)
         min_y = min(x * math.sin(angle) + y * math.cos(angle) for x, y in corners)
         output.alpha_composite(
             patch,
             dest=(
-                round(overlay.x + overlay.nudge_x + min_x),
-                round(overlay.y + overlay.baseline_offset + overlay.nudge_y + min_y),
+                round(anchor_x + min_x),
+                round(anchor_y + min_y),
             ),
         )
     return output.convert("RGB")
@@ -650,27 +715,59 @@ def _validated_overlays(
                 "Overlay color channels must be between 0 and 255.",
                 code="invalid_overlay",
             )
-        if features.check_feature("raqm"):
-            font = _font(None, overlay.font_size, overlay)
-            measure = partial(draw.textlength, font=font, language="bn")
-        else:
+        if overlay.max_width is not None and (
+            not math.isfinite(overlay.max_width) or overlay.max_width < 1
+        ):
+            raise DocumentError(
+                "Replacement text width must be positive.", code="invalid_overlay"
+            )
+
+        def measure_for(current: TextOverlay) -> Callable[[str], float]:
+            if features.check_feature("raqm"):
+                font = _font(None, current.font_size, current)
+                return partial(draw.textlength, font=font, language="bn")
             font = (
-                fitz.Font(fontbuffer=overlay.font_data)
-                if overlay.font_data
+                fitz.Font(fontbuffer=current.font_data)
+                if current.font_data
                 else fitz.Font(
                     fontfile=str(
                         _font_path(
                             None,
-                            _overlay_font_family(overlay),
-                            overlay.font_weight,
-                            overlay.italic,
-                            overlay.font_name,
+                            _overlay_font_family(current),
+                            current.font_weight,
+                            current.italic,
+                            current.font_name,
                         )
                     )
                 )
             )
-            measure = partial(font.text_length, fontsize=overlay.font_size)
-        max_width = width - max(0, round(x))
+            return partial(font.text_length, fontsize=current.font_size)
+
+        available_width = width - max(0, round(x))
+        if overlay.max_width is not None:
+            available_width = min(available_width, overlay.max_width)
+            safe_width = available_width * 0.96
+            text_lines = overlay.text.splitlines() or [overlay.text]
+            while True:
+                measure = measure_for(overlay)
+                measured_width = max(measure(line) for line in text_lines)
+                if measured_width <= safe_width:
+                    break
+                if overlay.font_size <= 1:
+                    raise DocumentError(
+                        "Replacement text cannot fit before the following text.",
+                        code="overlay_text_too_wide",
+                    )
+                fitted_size = max(
+                    1,
+                    math.floor(overlay.font_size * safe_width / measured_width),
+                )
+                if fitted_size >= overlay.font_size:
+                    fitted_size = overlay.font_size - 1
+                overlay = replace(overlay, font_size=fitted_size)
+
+        measure = measure_for(overlay)
+        max_width = available_width
         lines = _wrap_lines(overlay.text, max_width, measure)
         line_height = overlay.font_size * overlay.line_height
         if y + len(lines) * line_height > height:
@@ -691,6 +788,11 @@ def _render_overlays_with_pdf_font(
     for overlay, lines in overlays:
         x = overlay.x + overlay.nudge_x
         y = overlay.y + overlay.baseline_offset + overlay.nudge_y
+        baseline_y = (
+            overlay.baseline_position + overlay.baseline_offset + overlay.nudge_y
+            if overlay.baseline_position is not None
+            else y + overlay.font_size
+        )
         path = (
             None
             if overlay.font_data
@@ -727,7 +829,7 @@ def _render_overlays_with_pdf_font(
                     * (0.5 if overlay.align == "center" else 1)
                 )
                 page.insert_text(
-                    fitz.Point(x + offset, y + overlay.font_size + index * line_height),
+                    fitz.Point(x + offset, baseline_y + index * line_height),
                     line,
                     fontname="OverlayFont",
                     fontsize=overlay.font_size,
@@ -740,10 +842,25 @@ def _render_overlays_with_pdf_font(
         finally:
             document.close()
         frame_left = max(0, math.floor(x))
-        frame_top = max(0, math.floor(y))
+        frame_top = max(
+            0,
+            math.floor(
+                min(
+                    y,
+                    baseline_y - overlay.font_size * max(font.ascender, 0) - 3,
+                )
+            ),
+        )
         frame_right = min(image.width, math.ceil(x + block_width + 3))
+        last_baseline = baseline_y + max(0, len(lines) - 1) * line_height
         frame_bottom = min(
-            image.height, math.ceil(y + block_height + overlay.font_size * 0.3 + 3)
+            image.height,
+            math.ceil(
+                max(
+                    y + block_height + overlay.font_size * 0.3,
+                    last_baseline + overlay.font_size * max(-font.descender, 0) + 3,
+                )
+            ),
         )
         patch = text_layer.crop((frame_left, frame_top, frame_right, frame_bottom))
         if overlay.font_weight == 700:

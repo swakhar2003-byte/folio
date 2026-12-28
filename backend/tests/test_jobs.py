@@ -85,6 +85,7 @@ def test_scan_export_job_can_be_polled_and_downloaded(monkeypatch):
                 '"font_size":16.8,"color":[245.5,10.2,10.7],'
                 '"font_family":"serif","font_weight":700,"italic":true,'
                 '"rotation":12,"baseline_offset":0,"nudge_x":0,"nudge_y":0,'
+                '"baseline_position":30,"max_width":20,'
                 '"align":"left","line_height":1.3}]}]'
             ),
         },

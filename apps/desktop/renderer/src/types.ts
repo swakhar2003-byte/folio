@@ -41,6 +41,8 @@ export interface TextOverlay {
   italic: boolean
   rotation: number
   baseline_offset: number
+  baseline_position?: number
+  max_width?: number
   nudge_x: number
   nudge_y: number
   align: 'left' | 'center' | 'right'

@@ -62,6 +62,43 @@ def test_overlay_uses_embedded_source_font_data():
     assert ImageChops.difference(image, rendered).getbbox() is not None
 
 
+def test_replacement_overlay_fits_export_font_and_preserves_baseline():
+    image = Image.new("RGB", (240, 100), "white")
+    font_data = scan_editor.DEFAULT_FONT_PATH.read_bytes()
+    overlay = scan_editor.TextOverlay(
+        text="recommended",
+        x=12,
+        y=10,
+        font_size=48,
+        font_family="noto-sans-bengali",
+        font_data=font_data,
+        baseline_position=50,
+        max_width=100,
+    )
+
+    fitted, _ = scan_editor._validated_overlays(image, [overlay])[0]
+    rendered = scan_editor.render_text_overlays(image, [overlay])
+    rendered_bounds = ImageChops.difference(rendered, image).getbbox()
+
+    assert fitted.font_size < overlay.font_size
+    assert rendered_bounds is not None
+    assert rendered_bounds[2] <= overlay.x + overlay.max_width
+    if scan_editor.features.check_feature("raqm"):
+        expected = Image.new("RGB", image.size, "white")
+        font = scan_editor._font(None, fitted.font_size, fitted)
+        ImageDraw.Draw(expected).text(
+            (overlay.x, overlay.baseline_position),
+            overlay.text,
+            font=font,
+            fill=overlay.color,
+            anchor="ls",
+            language="bn",
+        )
+        assert ImageChops.difference(rendered, expected).getbbox() is None
+    else:
+        assert rendered_bounds[3] <= overlay.baseline_position + fitted.font_size * 0.25
+
+
 def test_bengali_overlay_wraps_at_word_boundaries():
     image = Image.new("RGB", (110, 150), "white")
     rendered = scan_editor.render_text_overlays(

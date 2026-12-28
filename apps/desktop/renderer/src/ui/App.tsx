@@ -39,6 +39,7 @@ import { pdfjs } from '../pdfjs'
 import { pdfFontAlias } from '../pdfFont'
 import { PageThumbnail, PdfPage } from '../PdfPage'
 import {
+  canvasTextBaselineShift,
   fitFontSizeToWidth,
   MAX_BASELINE_OFFSET,
   replacementAvailableWidth,
@@ -735,6 +736,8 @@ export function App(): React.JSX.Element {
     const y = Math.max(0, Math.round(y0))
     const originalFontSize = Math.max(1, Math.round(span.font_size ?? y1 - y0))
     let fontSize = originalFontSize
+    let maxWidth: number | undefined
+    let baselineShift = fontSize * 0.8
     if (text) {
       const measureCanvas = window.document.createElement('canvas')
       const measureContext = measureCanvas.getContext('2d')
@@ -746,11 +749,17 @@ export function App(): React.JSX.Element {
         ? `"${pdfFontAlias(span.font)}", ${span.font_family ?? 'serif'}`
         : span.font_family ?? 'serif'
       measureContext.font = `${span.italic ? 'italic ' : ''}${span.font_weight === 700 ? '700' : '400'} ${originalFontSize * 72 / 300}px ${family}`
-      const availableWidth = replacementAvailableWidth(span.rect, page.spans)
+      maxWidth = replacementAvailableWidth(span.rect, page.spans)
       const measuredWidth = measureContext.measureText(text).width * 300 / 72
-      fontSize = fitFontSizeToWidth(originalFontSize, availableWidth, measuredWidth)
+      fontSize = fitFontSizeToWidth(originalFontSize, maxWidth, measuredWidth)
+      measureContext.font = `${span.italic ? 'italic ' : ''}${span.font_weight === 700 ? '700' : '400'} ${fontSize * 72 / 300}px ${family}`
+      baselineShift = canvasTextBaselineShift(
+        measureContext.measureText('M'),
+        fontSize * 72 / 300,
+        1.3
+      )
     }
-    const baseline = resolveBaselineOffset(span.baseline, y, fontSize)
+    const baseline = resolveBaselineOffset(span.baseline, y, fontSize, baselineShift)
     const overlay: TextOverlay | null = text
       ? {
           text,
@@ -764,6 +773,8 @@ export function App(): React.JSX.Element {
           italic: span.italic ?? false,
           rotation: 0,
           baseline_offset: baseline.offset,
+          baseline_position: Math.round(y + baselineShift),
+          max_width: Math.round(maxWidth ?? 1),
           nudge_x: 0,
           nudge_y: 0,
           align: 'left',
@@ -870,6 +881,37 @@ export function App(): React.JSX.Element {
       setError(`Baseline offset must be between -${MAX_BASELINE_OFFSET} and ${MAX_BASELINE_OFFSET} px.`)
       return
     }
+    const overlay = page?.textOverlays[index]
+    if (
+      overlay?.baseline_position !== undefined &&
+      (changes.font_size !== undefined ||
+        changes.line_height !== undefined ||
+        changes.font_family !== undefined ||
+        changes.font_weight !== undefined ||
+        changes.italic !== undefined)
+    ) {
+      const measureContext = window.document.createElement('canvas').getContext('2d')
+      if (!measureContext) {
+        setError('This browser cannot measure overlay font metrics safely.')
+        return
+      }
+      const next = { ...overlay, ...changes }
+      const family = next.font_name
+        ? `"${pdfFontAlias(next.font_name)}", ${next.font_family}`
+        : next.font_family
+      measureContext.font = `${next.italic ? 'italic ' : ''}${next.font_weight === 700 ? '700' : '400'} ${next.font_size * 72 / 300}px ${family}`
+      changes = {
+        ...changes,
+        baseline_position: Math.round(
+          next.y +
+            canvasTextBaselineShift(
+              measureContext.measureText('M'),
+              next.font_size * 72 / 300,
+              next.line_height
+            )
+        )
+      }
+    }
     updatePage((current) => ({
       ...current,
       textOverlays: current.textOverlays.map((overlay, itemIndex) =>
@@ -881,7 +923,15 @@ export function App(): React.JSX.Element {
   function moveOverlay(index: number, x: number, y: number): void {
     setSelectedSpan(null)
     setSelectedOverlay(index)
-    updateOverlay(index, { x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)) })
+    const overlay = page?.textOverlays[index]
+    const nextY = Math.max(0, Math.round(y))
+    updateOverlay(index, {
+      x: Math.max(0, Math.round(x)),
+      y: nextY,
+      ...(overlay?.baseline_position !== undefined
+        ? { baseline_position: overlay.baseline_position + nextY - overlay.y }
+        : {})
+    })
   }
 
   function addCanvasMark(box: Rect): void {

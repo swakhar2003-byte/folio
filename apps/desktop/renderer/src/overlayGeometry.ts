@@ -7,6 +7,23 @@ export interface BaselineOffsetResult {
   matched: boolean
 }
 
+export function canvasTextBaselineShift(
+  metrics: TextMetrics,
+  fontSize: number,
+  lineHeight: number
+): number {
+  const ascent = Number.isFinite(metrics.fontBoundingBoxAscent)
+    ? metrics.fontBoundingBoxAscent
+    : metrics.actualBoundingBoxAscent
+  const descent = Number.isFinite(metrics.fontBoundingBoxDescent)
+    ? metrics.fontBoundingBoxDescent
+    : metrics.actualBoundingBoxDescent
+  const shift = Number.isFinite(ascent) && Number.isFinite(descent)
+    ? (ascent - descent) / 2 + fontSize * lineHeight / 2
+    : fontSize * 0.8
+  return Math.round(shift * 300 / 72)
+}
+
 function sharesTextLine(first: Rect, second: Rect): boolean {
   const overlap = Math.min(first.y1, second.y1) - Math.max(first.y0, second.y0)
   const shorterHeight = Math.min(first.y1 - first.y0, second.y1 - second.y0)
@@ -55,13 +72,14 @@ export function fitFontSizeToWidth(
 export function resolveBaselineOffset(
   baseline: number | null | undefined,
   overlayY: number,
-  fontSize: number
+  fontSize: number,
+  baselineShift = fontSize * 0.8
 ): BaselineOffsetResult {
   if (baseline == null || !Number.isFinite(baseline)) {
     return { offset: 0, matched: false }
   }
 
-  const offset = Math.round(baseline - Math.round(overlayY) - fontSize * 0.8)
+  const offset = Math.round(baseline - Math.round(overlayY) - baselineShift)
   if (!Number.isFinite(offset) || Math.abs(offset) > MAX_BASELINE_OFFSET) {
     return { offset: 0, matched: false }
   }

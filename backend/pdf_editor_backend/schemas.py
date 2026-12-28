@@ -135,6 +135,8 @@ class TextOverlay(BaseModel):
     italic: bool = False
     rotation: float = Field(default=0, ge=-180, le=180)
     baseline_offset: float = Field(default=0, ge=-500, le=500)
+    baseline_position: float | None = Field(default=None, ge=0, le=100_000)
+    max_width: RoundedInt | None = Field(default=None, ge=1, le=100_000)
     nudge_x: float = Field(default=0, ge=-5000, le=5000)
     nudge_y: float = Field(default=0, ge=-5000, le=5000)
     align: Literal["left", "center", "right"] = "left"

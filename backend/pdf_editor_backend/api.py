@@ -399,6 +399,8 @@ def _scan_text_overlay(
         ),
         rotation=overlay.rotation,
         baseline_offset=overlay.baseline_offset,
+        baseline_position=overlay.baseline_position,
+        max_width=overlay.max_width,
         nudge_x=overlay.nudge_x,
         nudge_y=overlay.nudge_y,
         align=overlay.align,
