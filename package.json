@@ -1,0 +1,12 @@
+{
+  "name": "pdf-editor",
+  "private": true,
+  "workspaces": [
+    "apps/desktop"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @pdf-editor/desktop",
+    "build": "npm run build --workspace @pdf-editor/desktop",
+    "test": "npm run test --workspace @pdf-editor/desktop"
+  }
+}
