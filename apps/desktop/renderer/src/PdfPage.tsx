@@ -3,6 +3,7 @@ import { Group, Layer, Rect, Stage, Text } from 'react-konva'
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
 import type Konva from 'konva'
 import { pdfFontAlias } from './pdfFont'
+import { clampOverlayPosition } from './overlayGeometry'
 import type { EditMode, PageDimensions, PageState, Rect as Box, TextBox } from './types'
 
 interface PageProps {
@@ -368,10 +369,21 @@ export function PdfPage({
                 onDragEnd={(event) => {
                   const start = overlayDragStartRef.current
                   overlayDragStartRef.current = null
-                  if (!start || !scale) return
-                  const nextX = Math.round(start.overlayX + (event.target.x() - start.x) / scale)
-                  const nextY = Math.round(start.overlayY + (event.target.y() - start.y) / scale)
-                  onMoveOverlay(index, nextX, nextY)
+                  if (
+                    !start ||
+                    !scale ||
+                    pageGeometry.width <= 0 ||
+                    pageGeometry.height <= 0
+                  ) return
+                  const maxX = Math.ceil(pageGeometry.width * 300 / 72) - 1
+                  const maxY = Math.ceil(pageGeometry.height * 300 / 72) - 1
+                  const position = clampOverlayPosition(
+                    start.overlayX + (event.target.x() - start.x) / scale,
+                    start.overlayY + (event.target.y() - start.y) / scale,
+                    maxX,
+                    maxY
+                  )
+                  onMoveOverlay(index, position.x, position.y)
                 }}
                 listening={mode === 'text'}
               />

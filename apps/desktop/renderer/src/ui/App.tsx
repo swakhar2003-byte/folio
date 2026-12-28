@@ -38,6 +38,7 @@ import type { ServiceCapabilities } from '../api'
 import { pdfjs } from '../pdfjs'
 import { pdfFontAlias } from '../pdfFont'
 import { PageThumbnail, PdfPage } from '../PdfPage'
+import { MAX_BASELINE_OFFSET, resolveBaselineOffset } from '../overlayGeometry'
 import type {
   EditMode,
   OCRPageResult,
@@ -725,9 +726,10 @@ export function App(): React.JSX.Element {
       x1: x1 + padding,
       y1: y1 + padding
     }
-    const x = Math.round(x0)
-    const y = Math.round(y0)
+    const x = Math.max(0, Math.round(x0))
+    const y = Math.max(0, Math.round(y0))
     const fontSize = Math.max(1, Math.round(span.font_size ?? y1 - y0))
+    const baseline = resolveBaselineOffset(span.baseline, y, fontSize)
     const overlay: TextOverlay | null = text
       ? {
           text,
@@ -740,9 +742,7 @@ export function App(): React.JSX.Element {
           font_weight: span.font_weight ?? 400,
           italic: span.italic ?? false,
           rotation: 0,
-          baseline_offset: span.baseline == null
-            ? 0
-            : Math.round(span.baseline - y - fontSize * 0.8),
+          baseline_offset: baseline.offset,
           nudge_x: 0,
           nudge_y: 0,
           align: 'left',
@@ -763,7 +763,13 @@ export function App(): React.JSX.Element {
       ]
     }))
     setCorrectedText(text)
-    setNotice(text ? 'Text correction queued; export the PDF to apply it.' : 'Text removal queued; export the PDF to apply it.')
+    setNotice(
+      `${text ? 'Text correction queued; export the PDF to apply it.' : 'Text removal queued; export the PDF to apply it.'}${
+        text && span.baseline != null && !baseline.matched
+          ? ' Nearby baseline could not be matched; default alignment will be used.'
+          : ''
+      }`
+    )
   }
 
   function applyTextCorrection(): void {
@@ -790,10 +796,11 @@ export function App(): React.JSX.Element {
       )
       return currentDistance < nearestDistance ? span : nearest
     }, null)
-    const baselineOffset =
-      overlayFontFamily === 'match' && nearestSpan?.baseline != null
-        ? Math.round(nearestSpan.baseline - Math.round(y) - fontSize * 0.8)
-        : 0
+    const baseline = resolveBaselineOffset(
+      overlayFontFamily === 'match' ? nearestSpan?.baseline : undefined,
+      y,
+      fontSize
+    )
     updatePage((current) => ({
       ...current,
       textOverlays: [
@@ -808,7 +815,7 @@ export function App(): React.JSX.Element {
           font_weight: overlayBold ? 700 : 400,
           italic: overlayItalic,
           rotation: 0,
-          baseline_offset: baselineOffset,
+          baseline_offset: baseline.offset,
           nudge_x: 0,
           nudge_y: 0,
           align: 'left',
@@ -818,10 +825,26 @@ export function App(): React.JSX.Element {
     }))
     setSelectedOverlay(newIndex)
     setPlacingText(false)
-    setNotice('Text placed. Export the PDF to render it permanently.')
+    setNotice(
+      `Text placed. Export the PDF to render it permanently.${
+        overlayFontFamily === 'match' &&
+        nearestSpan?.baseline != null &&
+        !baseline.matched
+          ? ' Nearby baseline could not be matched; default alignment will be used.'
+          : ''
+      }`
+    )
   }
 
   function updateOverlay(index: number, changes: Partial<TextOverlay>): void {
+    if (
+      changes.baseline_offset !== undefined &&
+      (!Number.isFinite(changes.baseline_offset) ||
+        Math.abs(changes.baseline_offset) > MAX_BASELINE_OFFSET)
+    ) {
+      setError(`Baseline offset must be between -${MAX_BASELINE_OFFSET} and ${MAX_BASELINE_OFFSET} px.`)
+      return
+    }
     updatePage((current) => ({
       ...current,
       textOverlays: current.textOverlays.map((overlay, itemIndex) =>
@@ -833,7 +856,7 @@ export function App(): React.JSX.Element {
   function moveOverlay(index: number, x: number, y: number): void {
     setSelectedSpan(null)
     setSelectedOverlay(index)
-    updateOverlay(index, { x: Math.round(x), y: Math.round(y) })
+    updateOverlay(index, { x: Math.max(0, Math.round(x)), y: Math.max(0, Math.round(y)) })
   }
 
   function addCanvasMark(box: Rect): void {
@@ -1372,7 +1395,7 @@ export function App(): React.JSX.Element {
                     <div className="field-grid">
                       <label>Horizontal nudge (px) <input type="number" value={overlay.nudge_x} onChange={(event) => setNumber('nudge_x', Number(event.target.value))} /></label>
                       <label>Vertical nudge (px) <input type="number" value={overlay.nudge_y} onChange={(event) => setNumber('nudge_y', Number(event.target.value))} /></label>
-                      <label>Baseline offset (px) <input type="number" value={overlay.baseline_offset} onChange={(event) => setNumber('baseline_offset', Number(event.target.value))} /></label>
+                      <label>Baseline offset (px) <input type="number" min={-MAX_BASELINE_OFFSET} max={MAX_BASELINE_OFFSET} value={overlay.baseline_offset} onChange={(event) => setNumber('baseline_offset', Number(event.target.value))} /></label>
                       <label>Line height <input type="number" min={0.5} max={4} step={0.1} value={overlay.line_height} onChange={(event) => setNumber('line_height', Number(event.target.value))} /></label>
                     </div>
                     <label>Alignment
