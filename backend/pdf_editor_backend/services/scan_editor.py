@@ -605,10 +605,10 @@ def render_text_overlays(
                 )
                 for index, line in enumerate(lines)
             ]
-            left = min(bounds[0] for bounds in line_bounds)
-            top = min(bounds[1] for bounds in line_bounds)
-            right = max(bounds[2] for bounds in line_bounds)
-            bottom = max(bounds[3] for bounds in line_bounds)
+            left = math.floor(min(bounds[0] for bounds in line_bounds))
+            top = math.floor(min(bounds[1] for bounds in line_bounds))
+            right = math.ceil(max(bounds[2] for bounds in line_bounds))
+            bottom = math.ceil(max(bounds[3] for bounds in line_bounds))
             patch = Image.new(
                 "RGBA", (max(1, right - left), max(1, bottom - top))
             )

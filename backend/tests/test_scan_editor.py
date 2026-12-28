@@ -99,6 +99,39 @@ def test_replacement_overlay_fits_export_font_and_preserves_baseline():
         assert rendered_bounds[3] <= overlay.baseline_position + fitted.font_size * 0.25
 
 
+def test_raqm_replacement_renderer_handles_fractional_font_bounds(monkeypatch):
+    for method_name in ("text", "textbbox", "textlength"):
+        original_method = getattr(ImageDraw.ImageDraw, method_name)
+
+        def without_language(self, *args, _method=original_method, **kwargs):
+            kwargs.pop("language", None)
+            return _method(self, *args, **kwargs)
+
+        monkeypatch.setattr(ImageDraw.ImageDraw, method_name, without_language)
+    monkeypatch.setattr(
+        scan_editor.features,
+        "check_feature",
+        lambda feature: feature == "raqm",
+    )
+    image = Image.new("RGB", (240, 100), "white")
+    overlay = scan_editor.TextOverlay(
+        text="recommended",
+        x=12,
+        y=10,
+        font_size=48,
+        font_family="noto-sans-bengali",
+        font_data=scan_editor.DEFAULT_FONT_PATH.read_bytes(),
+        baseline_position=50,
+        max_width=100,
+    )
+
+    rendered = scan_editor.render_text_overlays(image, [overlay])
+    bounds = ImageChops.difference(rendered, image).getbbox()
+
+    assert bounds is not None
+    assert bounds[2] <= overlay.x + overlay.max_width
+
+
 def test_bengali_overlay_wraps_at_word_boundaries():
     image = Image.new("RGB", (110, 150), "white")
     rendered = scan_editor.render_text_overlays(
